@@ -428,7 +428,7 @@ function handle(d){const c=d.chat&&chat(d.chat),t=d.type;
 function showAuth(){$('#auth').classList.add('show')}
 function authGo(mode){$('#ae').textContent='';tx({type:'auth',mode,name:$('#an').value.trim(),pass:$('#ap').value})}
 $('#af').onsubmit=e=>{e.preventDefault();authGo('login')};$('#areg').onclick=()=>authGo('register');
-function connect(){const h=location.protocol.startsWith('http')?(location.protocol==='https:'?'wss://':'ws://')+location.host:'wss://'+'besedka-app'+'.onrender.com';ws=new WebSocket(h);
+function connect(){const h=location.protocol.startsWith('http')?(location.protocol==='https:'?'wss://':'ws://')+location.host:'wss://'+'besedka-dogday7841.mia0'+'.amvera.tech';ws=new WebSocket(h);
  ws.onopen=()=>{const t=localStorage.getItem('tok');t?tx({type:'auth',token:t}):showAuth()};
  ws.onmessage=e=>handle(JSON.parse(e.data));
  ws.onclose=()=>{toast('Нет соединения, переподключаюсь…');setTimeout(connect,2000)}}
