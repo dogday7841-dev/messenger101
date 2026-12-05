@@ -3,6 +3,7 @@
   "appName": "Беседка",
   "webDir": "public",
   "server": {
-    "androidScheme": "https"
+    "url": "https://amvera.tech",
+    "cleartext": true
   }
 }
