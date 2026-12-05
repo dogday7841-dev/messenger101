@@ -1,0 +1,8 @@
+{
+  "appId": "ru.besedka.messenger",
+  "appName": "Беседка",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}
