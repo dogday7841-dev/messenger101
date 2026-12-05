@@ -3,7 +3,7 @@
   "appName": "Беседка",
   "webDir": "public",
   "server": {
-    "url": "https://amvera.tech",
+    "url": "https://besedka-dogday7841.mia0.amvera.tech",
     "cleartext": true
   }
 }
