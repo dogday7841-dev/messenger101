@@ -10,6 +10,10 @@ const DB = path.join(DIR, 'data.json');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const KINDS = ['text', 'voice', 'circle', 'file', 'photo', 'geo', 'sticker', 'gif'];
 
+const APP_VERSION = '0.2';
+const UPDATE_URL = 'https://t.me/+iScJEQEkMmo2Nzli';
+const UPDATE_NOTES = 'Раздельные Имя и Фамилия, дата рождения, город, галочки прочтения и скрытие историй';
+
 // ---------- хранилище: MongoDB Atlas (если задан MONGODB_URI), иначе файл data.json ----------
 const MONGO = process.env.MONGODB_URI;
 let D = { users: {}, chats: {} };
@@ -26,7 +30,7 @@ async function load() {
     col.users = db.collection('users'); col.chats = db.collection('chats');
     for (const [name, key] of [['users', 'u:'], ['chats', 'c:']])
       for (const doc of await col[name].find().toArray()) { D[name][doc._id] = JSON.parse(doc.json); snap.set(key + doc._id, doc.json); }
-    if (!Object.keys(D.users).length) { // пустая база: переносим локальный data.json, если он есть
+    if (!Object.keys(D.users).length) {
       try { const f = JSON.parse(fs.readFileSync(DB, 'utf8')); D.users = f.users || {}; D.chats = f.chats || {}; touch(); console.log('data.json перенесён в MongoDB'); } catch {}
     }
   } else {
@@ -42,8 +46,6 @@ async function load() {
   }
 }
 
-// Раз в 2 секунды сохраняем только то, что изменилось. Каждый документ хранится строкой JSON:
-// в именах пользователей бывают точки, а MongoDB не любит точки в названиях полей.
 async function flush() {
   if (!dirty || flushing) return;
   dirty = false; flushing = true;
@@ -72,6 +74,32 @@ process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 const hash = (p, salt) => crypto.scryptSync(p, salt, 32).toString('hex');
 const membersOf = c => c.members === '*' ? Object.keys(D.users) : c.members;
 const chatsOf = n => Object.values(D.chats).filter(c => c.members === '*' || c.members.includes(n));
+const userTag = n => (D.users[n]?.settings?.username || n);
+const userDisplay = n => {
+  const s = D.users[n]?.settings || {};
+  const full = [s.firstName, s.lastName].filter(Boolean).join(' ').trim();
+  return full || n;
+};
+const userInfo = n => {
+  const u = D.users[n];
+  if (!u) return { name: n, username: n, displayName: n };
+  const s = u.settings || {};
+  return {
+    name: n,
+    username: s.username || n,
+    firstName: s.firstName || '',
+    lastName: s.lastName || '',
+    displayName: userDisplay(n),
+    birthday: s.birthday || '',
+    city: s.city || '',
+    bio: s.bio || ''
+  };
+};
+const profilesMap = () => {
+  const map = {};
+  Object.keys(D.users).forEach(n => { map[n] = userInfo(n); });
+  return map;
+};
 const cm = m => ({ ...m, rx: undefined, r: [...new Set(Object.values(m.rx || {}))] });
 const readMap = c => {
   const r = {};
@@ -86,12 +114,19 @@ const sendTo = (n, o) => socks.forEach(w => w.user === n && send(w, o));
 const toChat = (c, o) => membersOf(c).forEach(n => sendTo(n, o));
 const online = () => [...new Set([...socks].map(w => w.user).filter(Boolean))];
 const presence = () => socks.forEach(w => w.user && send(w, { type: 'presence', users: online() }));
-const realName = n => Object.keys(D.users).find(x => x.toLowerCase() === String(n).toLowerCase());
+const realName = q => {
+  const low = String(q || '').replace(/^@/, '').toLowerCase();
+  return Object.keys(D.users).find(x => x.toLowerCase() === low || (D.users[x]?.settings?.username || '').toLowerCase() === low);
+};
 
 // ---------- HTTP ----------
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/health') { res.writeHead(200); return res.end('ok'); }
+  if (url === '/version.json') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(JSON.stringify({ version: APP_VERSION, url: UPDATE_URL, notes: UPDATE_NOTES }));
+  }
   const file = url === '/' ? 'index.html' : path.basename(url);
   fs.readFile(path.join(__dirname, 'public', file), (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
@@ -109,26 +144,28 @@ function auth(ws, m) {
     name = Object.keys(D.users).find(n => D.users[n].tokens.includes(m.token));
     if (!name) return fail('Сессия истекла, войдите снова', true);
   } else {
-    const n = String(m.name || '').trim(), p = String(m.pass || '');
+    const n = String(m.name || '').trim().replace(/^@/, ''), p = String(m.pass || '');
     if (m.mode === 'register') {
-      if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(n)) return fail('Имя: 3–20 символов, буквы, цифры, _ . -');
+      if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(n)) return fail('Юзернейм: 3–20 символов, буквы, цифры, _ . -');
       if (p.length < 6 || p.length > 100) return fail('Пароль должен быть от 6 символов');
-      if (realName(n)) return fail('Это имя уже занято');
+      if (realName(n)) return fail('Этот юзернейм уже занят');
       const salt = crypto.randomBytes(16).toString('hex');
-      D.users[n] = { salt, hash: hash(p, salt), created: Date.now(), tokens: [], settings: {}, folders: ['Все', 'Личные', 'Работа', 'Учёба'], cf: {}, read: {} };
+      const firstName = String(m.firstName || n).trim().slice(0, 30);
+      D.users[n] = { salt, hash: hash(p, salt), created: Date.now(), tokens: [], settings: { username: n, firstName }, folders: ['Все', 'Личные', 'Работа', 'Учёба'], cf: {}, read: {} };
       D.chats['saved:' + n] = { id: 'saved:' + n, type: 'saved', name: 'Избранное', members: [n], msgs: [], pin: '' };
       name = n;
     } else {
       name = realName(n);
       const u = name && D.users[name];
-      if (!u || !crypto.timingSafeEqual(Buffer.from(hash(p, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) return fail('Неверное имя или пароль');
+      if (!u || !crypto.timingSafeEqual(Buffer.from(hash(p, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) return fail('Неверный юзернейм или пароль');
     }
   }
   const u = D.users[name];
+  if (!u.settings.username) u.settings.username = name;
   const token = m.token || crypto.randomBytes(24).toString('hex');
   if (!m.token) u.tokens = [...u.tokens.slice(-4), token];
   touch(); ws.user = name;
-  send(ws, { type: 'authed', token, me: { name, settings: u.settings, folders: u.folders, cf: u.cf }, chats: chatsOf(name).map(c => pub(c, name)), online: online() });
+  send(ws, { type: 'authed', token, me: { name, settings: u.settings, folders: u.folders, cf: u.cf }, profiles: profilesMap(), chats: chatsOf(name).map(c => pub(c, name)), online: online() });
   presence();
 }
 
@@ -156,19 +193,28 @@ function act(ws, u, m) {
       touch(); toChat(c, { type: 'upd', chat: c.id, msg: cm(msg) }); break;
     }
     case 'pin': if (ok) { c.pin = String(m.text || '').slice(0, 200); touch(); toChat(c, { type: 'pin', chat: c.id, text: c.pin }); } break;
-        case 'read': if (ok) { const ts = Date.now(); u.read[c.id] = ts; touch(); toChat(c, { type: 'read', chat: c.id, user: me, ts }); } break;
-    case 'typing': if (ok) membersOf(c).filter(n => n !== me).forEach(n => sendTo(n, { type: 'typing', chat: c.id, name: me })); break;
+    case 'read': if (ok) { const ts = Date.now(); u.read[c.id] = ts; touch(); toChat(c, { type: 'read', chat: c.id, user: me, ts }); } break;
+    case 'typing': if (ok) membersOf(c).filter(n => n !== me).forEach(n => sendTo(n, { type: 'typing', chat: c.id, name: userDisplay(me) })); break;
     case 'find': {
-      const q = String(m.q || '').toLowerCase().slice(0, 20); if (q.length < 2) return;
-      const users = Object.keys(D.users).filter(n => n !== me && n.toLowerCase().includes(q)).slice(0, 10).map(n => ({ name: n, bio: D.users[n].settings.bio || '' }));
+      const q = String(m.q || '').replace(/^@/, '').toLowerCase().slice(0, 25); if (q.length < 2) return;
+      const users = Object.keys(D.users).filter(n => {
+        if (n === me) return false;
+        const info = userInfo(n);
+        return n.toLowerCase().includes(q) || info.username.toLowerCase().includes(q) || info.displayName.toLowerCase().includes(q);
+      }).slice(0, 10).map(n => userInfo(n));
       send(ws, { type: 'found', users }); break;
+    }
+    case 'profile': {
+      const target = realName(m.user);
+      if (target) send(ws, { type: 'profile', profile: userInfo(target) });
+      break;
     }
     case 'dm': {
       const w = realName(m.with); if (!w || w === me) return;
       const id = 'dm:' + [me, w].sort().join('|');
       if (!D.chats[id]) { D.chats[id] = { id, type: 'dm', name: '', members: [me, w], msgs: [], pin: '' }; touch(); }
-      send(ws, { type: 'chat', open: true, chat: pub(D.chats[id], me) });
-      sendTo(w, { type: 'chat', chat: pub(D.chats[id], w) }); break;
+      send(ws, { type: 'chat', open: true, chat: pub(D.chats[id], me), profiles: profilesMap() });
+      sendTo(w, { type: 'chat', chat: pub(D.chats[id], w), profiles: profilesMap() }); break;
     }
     case 'group': {
       const name = String(m.name || '').trim().slice(0, 40); if (!name) return;
@@ -176,14 +222,27 @@ function act(ws, u, m) {
       const mem = [...new Set([me, ...list])];
       const id = 'g:' + crypto.randomBytes(5).toString('hex');
       D.chats[id] = { id, type: 'group', name, members: mem, msgs: [], pin: '' }; touch();
-      mem.forEach(n => sendTo(n, { type: 'chat', open: n === me, chat: pub(D.chats[id], n) })); break;
+      mem.forEach(n => sendTo(n, { type: 'chat', open: n === me, chat: pub(D.chats[id], n), profiles: profilesMap() })); break;
     }
     case 'settings': {
       const s = m.settings || {}, out = {};
       if (['auto', 'light', 'dark'].includes(s.theme)) out.theme = s.theme;
       out.notify = !!s.notify; out.sound = s.sound !== false; out.enter = s.enter !== false;
+      out.hideStories = !!s.hideStories;
       if (['s', 'm', 'l'].includes(s.fs)) out.fs = s.fs;
       out.bio = String(s.bio || '').slice(0, 80);
+      out.firstName = String(s.firstName || '').trim().slice(0, 30);
+      out.lastName = String(s.lastName || '').trim().slice(0, 30);
+      out.birthday = String(s.birthday || '').trim().slice(0, 20);
+      out.city = String(s.city || '').trim().slice(0, 40);
+      const newUn = String(s.username || u.settings.username || me).trim().replace(/^@/, '');
+      if (/^[\p{L}\p{N}_.-]{3,20}$/u.test(newUn)) {
+        const owner = realName(newUn);
+        if (!owner || owner === me) out.username = newUn;
+        else { out.username = u.settings.username || me; send(ws, { type: 'toast', text: 'Этот @username уже занят' }); }
+      } else {
+        out.username = u.settings.username || me;
+      }
       const gl = +s.glass; out.glass = Number.isFinite(gl) ? Math.max(0, Math.min(100, Math.round(gl))) : 30; out.anim = s.anim !== false;
       out.wall = ['classic','sunset','ocean','forest','lavender','peach','night','aurora','graphite','paper','custom'].includes(s.wall) ? s.wall : 'classic';
       const dm = +s.dim; out.dim = Number.isFinite(dm) ? Math.max(0, Math.min(70, Math.round(dm))) : 0; out.pattern = s.pattern !== false;
@@ -196,7 +255,9 @@ function act(ws, u, m) {
         const cf = {}; for (const k of Object.keys(m.cf).slice(0, 500)) if (typeof m.cf[k] === 'string') cf[k] = m.cf[k].slice(0, 20);
         u.cf = cf;
       }
-      touch(); break;
+      touch();
+      socks.forEach(w => w.user && send(w, { type: 'profile_upd', profile: userInfo(me) }));
+      break;
     }
     case 'logout': u.tokens = u.tokens.filter(t => t !== m.token); touch(); break;
   }
@@ -204,7 +265,7 @@ function act(ws, u, m) {
 
 const wss = new WebSocketServer({ server, maxPayload: 20000 });
 wss.on('connection', ws => {
-  if (!ready) { ws.close(1013); return; } // база ещё загружается, клиент переподключится сам
+  if (!ready) { ws.close(1013); return; }
   ws.alive = true; ws.tries = 0; socks.add(ws);
   ws.on('pong', () => { ws.alive = true; });
   ws.on('message', raw => {
