@@ -13,7 +13,7 @@ const KINDS = ['text', 'voice', 'circle', 'file', 'photo', 'geo', 'sticker', 'gi
 const APP_VERSION = '0.2.1';
 const UPDATE_URL = 'https://t.me/+iScJEQEkMmo2Nzli';
 const UPDATE_NOTES = 'Английский @username, права владельца, фикс входа и аккуратная нижняя панель';
-const OWNER_USERS = ['dimasik1', 'shedow', 'admin'];
+const OWNER_USERS = ['Shedow12', 'admin'];
 
 const MONGO = process.env.MONGODB_URI;
 let D = { users: {}, chats: {} };
