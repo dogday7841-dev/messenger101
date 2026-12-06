@@ -10,11 +10,11 @@ const DB = path.join(DIR, 'data.json');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const KINDS = ['text', 'voice', 'circle', 'file', 'photo', 'geo', 'sticker', 'gif'];
 
-const APP_VERSION = '0.2';
+const APP_VERSION = '0.2.1';
 const UPDATE_URL = 'https://t.me/+iScJEQEkMmo2Nzli';
-const UPDATE_NOTES = 'Раздельные Имя и Фамилия, дата рождения, город, галочки прочтения и скрытие историй';
+const UPDATE_NOTES = 'Английский @username, права владельца, фикс входа и аккуратная нижняя панель';
+const OWNER_USERS = ['dimasik1', 'dogday7841', 'admin'];
 
-// ---------- хранилище: MongoDB Atlas (если задан MONGODB_URI), иначе файл data.json ----------
 const MONGO = process.env.MONGODB_URI;
 let D = { users: {}, chats: {} };
 let dirty = false, flushing = false, ready = false, client = null;
@@ -66,15 +66,20 @@ async function flush() {
   } catch (e) { console.error('Ошибка сохранения:', e.message); dirty = true; }
   finally { flushing = false; }
 }
-setInterval(flush, 2000);
+setInterval(flush, 1500);
 const shutdown = async () => { await flush(); process.exit(0); };
 process.on('SIGTERM', shutdown); process.on('SIGINT', shutdown);
 
-// ---------- вспомогательное ----------
 const hash = (p, salt) => crypto.scryptSync(p, salt, 32).toString('hex');
 const membersOf = c => c.members === '*' ? Object.keys(D.users) : c.members;
 const chatsOf = n => Object.values(D.chats).filter(c => c.members === '*' || c.members.includes(n));
-const userTag = n => (D.users[n]?.settings?.username || n);
+const isOwner = n => {
+  const u = D.users[n];
+  if (!u) return false;
+  if (u.role === 'owner' || u.settings?.role === 'owner') return true;
+  const un = (u.settings?.username || n).toLowerCase();
+  return OWNER_USERS.includes(n.toLowerCase()) || OWNER_USERS.includes(un) || Object.keys(D.users)[0] === n;
+};
 const userDisplay = n => {
   const s = D.users[n]?.settings || {};
   const full = [s.firstName, s.lastName].filter(Boolean).join(' ').trim();
@@ -82,7 +87,7 @@ const userDisplay = n => {
 };
 const userInfo = n => {
   const u = D.users[n];
-  if (!u) return { name: n, username: n, displayName: n };
+  if (!u) return { name: n, username: n, displayName: n, role: 'user' };
   const s = u.settings || {};
   return {
     name: n,
@@ -92,7 +97,8 @@ const userInfo = n => {
     displayName: userDisplay(n),
     birthday: s.birthday || '',
     city: s.city || '',
-    bio: s.bio || ''
+    bio: s.bio || '',
+    role: isOwner(n) ? 'owner' : 'user'
   };
 };
 const profilesMap = () => {
@@ -115,11 +121,11 @@ const toChat = (c, o) => membersOf(c).forEach(n => sendTo(n, o));
 const online = () => [...new Set([...socks].map(w => w.user).filter(Boolean))];
 const presence = () => socks.forEach(w => w.user && send(w, { type: 'presence', users: online() }));
 const realName = q => {
-  const low = String(q || '').replace(/^@/, '').toLowerCase();
+  const low = String(q || '').trim().replace(/^@/, '').toLowerCase();
+  if (!low) return null;
   return Object.keys(D.users).find(x => x.toLowerCase() === low || (D.users[x]?.settings?.username || '').toLowerCase() === low);
 };
 
-// ---------- HTTP ----------
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/health') { res.writeHead(200); return res.end('ok'); }
@@ -135,41 +141,44 @@ const server = http.createServer((req, res) => {
   });
 });
 
-// ---------- вход и регистрация ----------
 function auth(ws, m) {
   if (++ws.tries > 20) return ws.close();
   const fail = (text, token) => send(ws, { type: 'autherr', text, token });
   let name;
   if (m.token) {
-    name = Object.keys(D.users).find(n => D.users[n].tokens.includes(m.token));
+    name = Object.keys(D.users).find(n => (D.users[n].tokens || []).includes(m.token));
     if (!name) return fail('Сессия истекла, войдите снова', true);
   } else {
-    const n = String(m.name || '').trim().replace(/^@/, ''), p = String(m.pass || '');
+    const rawN = String(m.name || '').trim().replace(/^@/, '');
+    const p = String(m.pass || '');
     if (m.mode === 'register') {
-      if (!/^[\p{L}\p{N}_.-]{3,20}$/u.test(n)) return fail('Юзернейм: 3–20 символов, буквы, цифры, _ . -');
+      const n = rawN.toLowerCase();
+      if (!/^[a-z0-9_.-]{3,20}$/.test(n)) return fail('Юзернейм: 3–20 символов, только английские буквы (a-z), цифры, _ . -');
       if (p.length < 6 || p.length > 100) return fail('Пароль должен быть от 6 символов');
-      if (realName(n)) return fail('Этот юзернейм уже занят');
+      if (realName(n)) return fail('Этот @username уже занят');
       const salt = crypto.randomBytes(16).toString('hex');
-      const firstName = String(m.firstName || n).trim().slice(0, 30);
-      D.users[n] = { salt, hash: hash(p, salt), created: Date.now(), tokens: [], settings: { username: n, firstName }, folders: ['Все', 'Личные', 'Работа', 'Учёба'], cf: {}, read: {} };
+      const firstName = String(m.firstName || rawN).trim().slice(0, 30);
+      const role = isOwner(n) || Object.keys(D.users).length === 0 ? 'owner' : 'user';
+      D.users[n] = { salt, hash: hash(p, salt), role, created: Date.now(), tokens: [], settings: { username: n, firstName, role }, folders: ['Все', 'Личные', 'Работа', 'Учёба'], cf: {}, read: {} };
       D.chats['saved:' + n] = { id: 'saved:' + n, type: 'saved', name: 'Избранное', members: [n], msgs: [], pin: '' };
       name = n;
     } else {
-      name = realName(n);
+      name = realName(rawN);
       const u = name && D.users[name];
-      if (!u || !crypto.timingSafeEqual(Buffer.from(hash(p, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) return fail('Неверный юзернейм или пароль');
+      if (!u || !crypto.timingSafeEqual(Buffer.from(hash(p, u.salt), 'hex'), Buffer.from(u.hash, 'hex'))) return fail('Неверный @username или пароль');
     }
   }
   const u = D.users[name];
+  if (!u.settings) u.settings = {};
   if (!u.settings.username) u.settings.username = name;
+  if (isOwner(name)) { u.role = 'owner'; u.settings.role = 'owner'; }
   const token = m.token || crypto.randomBytes(24).toString('hex');
-  if (!m.token) u.tokens = [...u.tokens.slice(-4), token];
-  touch(); ws.user = name;
-  send(ws, { type: 'authed', token, me: { name, settings: u.settings, folders: u.folders, cf: u.cf }, profiles: profilesMap(), chats: chatsOf(name).map(c => pub(c, name)), online: online() });
+  if (!m.token) u.tokens = [...(u.tokens || []).slice(-4), token];
+  touch(); flush(); ws.user = name;
+  send(ws, { type: 'authed', token, me: { name, role: u.role || 'user', settings: u.settings, folders: u.folders || ['Все'], cf: u.cf || {} }, profiles: profilesMap(), chats: chatsOf(name).map(c => pub(c, name)), online: online() });
   presence();
 }
 
-// ---------- действия вошедшего пользователя ----------
 function act(ws, u, m) {
   const me = ws.user;
   const c = m.chat && D.chats[m.chat];
@@ -185,6 +194,14 @@ function act(ws, u, m) {
       c.msgs.push(msg); if (c.msgs.length > 500) c.msgs = c.msgs.slice(-500);
       touch(); toChat(c, { type: 'msg', chat: c.id, msg: cm(msg) }); break;
     }
+    case 'delmsg': {
+      if (!ok) return;
+      const idx = c.msgs.findIndex(x => x.id === m.id);
+      if (idx === -1) return;
+      if (c.msgs[idx].from !== me && !isOwner(me)) return send(ws, { type: 'toast', text: 'Удалять чужие сообщения может только владелец' });
+      c.msgs.splice(idx, 1);
+      touch(); toChat(c, { type: 'delmsg', chat: c.id, id: m.id }); break;
+    }
     case 'react': {
       if (!ok) return;
       const msg = c.msgs.find(x => x.id === m.id); if (!msg) return;
@@ -193,7 +210,7 @@ function act(ws, u, m) {
       touch(); toChat(c, { type: 'upd', chat: c.id, msg: cm(msg) }); break;
     }
     case 'pin': if (ok) { c.pin = String(m.text || '').slice(0, 200); touch(); toChat(c, { type: 'pin', chat: c.id, text: c.pin }); } break;
-    case 'read': if (ok) { const ts = Date.now(); u.read[c.id] = ts; touch(); toChat(c, { type: 'read', chat: c.id, user: me, ts }); } break;
+    case 'read': if (ok) { const ts = Date.now(); u.read = u.read || {}; u.read[c.id] = ts; touch(); toChat(c, { type: 'read', chat: c.id, user: me, ts }); } break;
     case 'typing': if (ok) membersOf(c).filter(n => n !== me).forEach(n => sendTo(n, { type: 'typing', chat: c.id, name: userDisplay(me) })); break;
     case 'find': {
       const q = String(m.q || '').replace(/^@/, '').toLowerCase().slice(0, 25); if (q.length < 2) return;
@@ -235,14 +252,16 @@ function act(ws, u, m) {
       out.lastName = String(s.lastName || '').trim().slice(0, 30);
       out.birthday = String(s.birthday || '').trim().slice(0, 20);
       out.city = String(s.city || '').trim().slice(0, 40);
-      const newUn = String(s.username || u.settings.username || me).trim().replace(/^@/, '');
-      if (/^[\p{L}\p{N}_.-]{3,20}$/u.test(newUn)) {
+      const newUn = String(s.username || u.settings.username || me).trim().replace(/^@/, '').toLowerCase();
+      if (/^[a-z0-9_.-]{3,20}$/.test(newUn)) {
         const owner = realName(newUn);
         if (!owner || owner === me) out.username = newUn;
         else { out.username = u.settings.username || me; send(ws, { type: 'toast', text: 'Этот @username уже занят' }); }
       } else {
         out.username = u.settings.username || me;
+        send(ws, { type: 'toast', text: '@username только на английском (a-z, 0-9, _ . -)' });
       }
+      if (isOwner(me)) out.role = 'owner';
       const gl = +s.glass; out.glass = Number.isFinite(gl) ? Math.max(0, Math.min(100, Math.round(gl))) : 30; out.anim = s.anim !== false;
       out.wall = ['classic','sunset','ocean','forest','lavender','peach','night','aurora','graphite','paper','custom'].includes(s.wall) ? s.wall : 'classic';
       const dm = +s.dim; out.dim = Number.isFinite(dm) ? Math.max(0, Math.min(70, Math.round(dm))) : 0; out.pattern = s.pattern !== false;
@@ -255,11 +274,16 @@ function act(ws, u, m) {
         const cf = {}; for (const k of Object.keys(m.cf).slice(0, 500)) if (typeof m.cf[k] === 'string') cf[k] = m.cf[k].slice(0, 20);
         u.cf = cf;
       }
-      touch();
+      touch(); flush();
       socks.forEach(w => w.user && send(w, { type: 'profile_upd', profile: userInfo(me) }));
       break;
     }
-    case 'logout': u.tokens = u.tokens.filter(t => t !== m.token); touch(); break;
+    case 'owner_panel': {
+      if (!isOwner(me)) return;
+      send(ws, { type: 'owner_panel', users: Object.keys(D.users).map(n => ({ ...userInfo(n), online: online().includes(n) })), chatsCount: Object.keys(D.chats).length });
+      break;
+    }
+    case 'logout': u.tokens = (u.tokens || []).filter(t => t !== m.token); touch(); break;
   }
 }
 
