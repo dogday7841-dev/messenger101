@@ -186,38 +186,29 @@
   /* Toast */
   #toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); background: #1e293b; color: #fff; border: 1px solid var(--border); padding: 10px 18px; border-radius: 20px; font-size: 13px; z-index: 2000; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
 </style>
-  <style id="ios-theme">
-    :root { --accent: #0a84ff; --accent2: #5e5ce6; --msg-out: linear-gradient(135deg, #0a84ff, #3b82f6); }
-    body, button, input, textarea, select { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; }
-    .topbar, .composer, .reply-bar, .pin-bar { backdrop-filter: blur(22px) !important; -webkit-backdrop-filter: blur(22px) !important; }
+    <style id="ios-discord-theme">
+    :root { --accent: #0a84ff; --msg-out: linear-gradient(135deg, #0a84ff, #3b82f6); }
+    body, button, input, textarea, select { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; letter-spacing: -0.01em; }
+    .topbar, .composer, .reply-bar, .pin-bar { backdrop-filter: blur(24px) !important; -webkit-backdrop-filter: blur(24px) !important; }
     input, textarea, select { border-radius: 14px !important; }
-    button { transition: transform 0.14s ease, opacity 0.14s ease; }
-    button:active { transform: scale(0.96); }
-    .avatar { border-radius: 50% !important; background: linear-gradient(135deg, #0a84ff, #5e5ce6) !important; box-shadow: 0 4px 12px rgba(10,132,255,0.25); }
-    .chat-row { border-radius: 16px; margin: 2px 8px; }
-    .bubble { border-radius: 20px !important; padding: 9px 14px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
-    .out .bubble { background: linear-gradient(135deg, #0a84ff, #3b82f6) !important; border-bottom-right-radius: 6px !important; }
+    .search-wrap input { border-radius: 999px !important; padding-left: 16px !important; }
+    input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 48px !important; height: 28px !important; background: rgba(120,120,128,0.32); border-radius: 999px; position: relative; cursor: pointer; padding: 0; flex-shrink: 0; transition: background 0.25s; }
+    input[type="checkbox"]::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.3); transition: transform 0.25s cubic-bezier(0.3, 1.3, 0.3, 1); }
+    input[type="checkbox"]:checked { background: #30d158 !important; }
+    input[type="checkbox"]:checked::after { transform: translateX(20px); }
+    .avatar { border-radius: 50% !important; background: linear-gradient(135deg, #5865f2, #0a84ff) !important; box-shadow: 0 4px 14px rgba(10,132,255,0.28); }
+    .profile-hero { position: relative; padding-top: 24px !important; overflow: hidden; }
+    .profile-hero::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 86px; background: linear-gradient(135deg, #5865f2, #0a84ff, #bf5af2); z-index: 0; }
+    .profile-hero .avatar { position: relative; z-index: 1; border: 4px solid var(--bg2) !important; width: 84px !important; height: 84px !important; }
+    .profile-hero > *:not(.avatar) { position: relative; z-index: 1; }
+    .bubble { border-radius: 20px !important; padding: 9px 14px !important; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+    .out .bubble { background: linear-gradient(135deg, #0a84ff, #2563eb) !important; border-bottom-right-radius: 6px !important; }
     .in .bubble { border-bottom-left-radius: 6px !important; }
-    .send-btn, .btn-primary { background: linear-gradient(135deg, #0a84ff, #5e5ce6) !important; border-radius: 15px !important; }
+    .send-btn, .btn-primary { background: linear-gradient(135deg, #0a84ff, #5865f2) !important; border-radius: 15px !important; }
     .send-btn { border-radius: 50% !important; }
     .card { border-radius: 20px !important; }
-    .modal-card, .auth-box { border-radius: 28px !important; }
-    .bottom-nav, nav.bnav, .bnav {
-      position: fixed !important;
-      bottom: 14px !important;
-      left: 50% !important;
-      transform: translateX(-50%) !important;
-      width: 240px !important;
-      max-width: 90vw !important;
-      border-radius: 999px !important;
-      padding: 5px !important;
-      background: rgba(22, 23, 28, 0.82) !important;
-      backdrop-filter: blur(24px) !important;
-      -webkit-backdrop-filter: blur(24px) !important;
-      border: 1px solid rgba(255,255,255,0.12) !important;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.45) !important;
-      z-index: 60 !important;
-    }
+    .modal-card, .auth-box { border-radius: 28px !important; backdrop-filter: blur(24px) !important; }
+    .bottom-nav, nav.bnav, .bnav { position: fixed !important; bottom: 14px !important; left: 50% !important; transform: translateX(-50%) !important; width: 240px !important; max-width: 90vw !important; border-radius: 999px !important; padding: 5px !important; background: rgba(22,23,28,0.82) !important; backdrop-filter: blur(24px) !important; border: 1px solid rgba(255,255,255,0.12) !important; box-shadow: 0 12px 32px rgba(0,0,0,0.45) !important; z-index: 60 !important; }
     .bottom-nav button, .bnav button { border-radius: 999px !important; }
   </style>
   </head>
